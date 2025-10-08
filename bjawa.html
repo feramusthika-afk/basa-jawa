@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>Urutkan Kata (Drag & Drop) — Bahasa Jawa</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root{
+      --bg-dark: #0b3d0b;    /* background layar = hijau tua */
+      --skin: #c8f2d0;       /* skin soal = hijau muda */
+      --area-white: #ffffff; /* textarea putih */
+      --card-border: #9bbf99;
+    }
+    html,body{
+      height:100%;
+      margin:0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      background: var(--bg-dark);
+      color: #06320a;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:20px;
+    }
+
+    .container{
+      width:100%;
+      max-width:920px;
+      background: var(--skin);
+      border-radius:12px;
+      padding:18px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+      border: 1px solid var(--card-border);
+    }
+
+    h1 { margin:0 0 8px 0; font-size:20px; text-align:center; color:#043a16; }
+    p.instr { margin:6px 0 16px 0; text-align:center; color:#043a16; }
+
+    .bank {
+      display:flex;
+      gap:10px;
+      flex-wrap:wrap;
+      justify-content:center;
+      margin-bottom:14px;
+    }
+
+    .word {
+      background: white;
+      padding:10px 14px;
+      border-radius:8px;
+      border:1px solid #b8e6c2;
+      cursor:grab;
+      user-select:none;
+      font-size:20px;
+      font-weight:700;
+    }
+    .word.hidden {
+      visibility:hidden; /* menghilang saat dipindah */
+      pointer-events:none;
+    }
+
+    .drop-area {
+      display:flex;
+      justify-content:center;
+      margin: 0 auto 12px auto;
+      width: 100%;
+    }
+
+    textarea#answerArea {
+      width:100%;
+      min-height:70px;
+      max-height:180px;
+      resize:vertical;
+      padding:12px;
+      font-size:18px;
+      border-radius:8px;
+      border:2px dashed rgba(0,0,0,0.08);
+      background: var(--area-white); /* putih */
+      box-sizing:border-box;
+      line-height:1.5;
+    }
+
+    .controls {
+      margin-top:12px;
+      display:flex;
+      gap:12px;
+      justify-content:center;
+      align-items:center;
+    }
+
+    button {
+      padding:8px 14px;
+      border-radius:8px;
+      border:none;
+      font-weight:700;
+      cursor:pointer;
+      box-shadow:0 3px 6px rgba(0,0,0,0.18);
+    }
+
+    button#checkBtn { background:#2e8b57; color:white; }
+    button#resetBtn { background:#ffffff; color:#2e8b57; border:1px solid rgba(0,0,0,0.06); }
+
+    #feedback {
+      margin-top:12px;
+      text-align:center;
+      font-weight:800;
+      min-height:24px;
+    }
+
+    /* responsive */
+    @media (max-width:520px){
+      .word { padding:8px 10px; font-size:18px; }
+      textarea#answerArea { font-size:16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container" role="main" aria-labelledby="title">
+    <h1 id="title">Urutkan Kata — Bahasa Jawa</h1>
+    <p class="instr">Seret (drag) kata-kata di bawah ke area putih (drag → drop). Susun berurutan. Kata yang sudah dipindah akan hilang dari bank.</p>
+
+    <div class="bank" id="wordBank" aria-label="bank kata">
+      <!-- word tiles akan di-inject lewat JS -->
+    </div>
+
+    <div class="drop-area">
+      <textarea id="answerArea" aria-label="area jawaban (drop di sini)" placeholder="Drop kata di sini (urutan akan tertulis otomatis)."></textarea>
+    </div>
+
+    <div class="controls">
+      <button id="checkBtn" type="button">Hasil</button>
+      <button id="resetBtn" type="button">Reset</button>
+    </div>
+
+    <div id="feedback" role="status" aria-live="polite"></div>
+  </div>
+
+<script>
+  // --- data kata (sesuai input user) ---
+  // NOTE: Anda menyebut "enam kata" namun hanya memberi lima — saya pakai lima kata ini:
+  const originalWords = ['aku','arep','lunga','menyang','pasar'];
+
+  // expected order (jawaban benar)
+  const expectedOrder = ['aku','arep','lunga','menyang','pasar'];
+
+  // DOM refs
+  const bank = document.getElementById('wordBank');
+  const answerArea = document.getElementById('answerArea');
+  const checkBtn = document.getElementById('checkBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const feedbackEl = document.getElementById('feedback');
+
+  // utilities
+  function shuffleArray(a){
+    return a.slice().sort(()=>Math.random()-0.5);
+  }
+
+  // render bank with randomized words
+  function renderBank(shuffle=true){
+    bank.innerHTML = '';
+    const list = shuffle ? shuffleArray(originalWords) : originalWords.slice();
+    list.forEach(w => {
+      const el = document.createElement('div');
+      el.className = 'word';
+      el.draggable = true;
+      el.textContent = '[' + w + ']'; // tampilkan sesuai format [aku]
+      el.dataset.word = w;
+      // drag handlers
+      el.addEventListener('dragstart', (e) => {
+        e.dataTransfer.setData('text/plain', w);
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      // also allow tap/click to move (mobile-friendly)
+      el.addEventListener('click', () => {
+        moveWordToArea(w, el);
+      });
+      bank.appendChild(el);
+    });
+  }
+
+  // move word from bank element into textarea and hide bank element
+  function moveWordToArea(word, bankEl){
+    // append as "[word]" separated by space
+    const token = '[' + word + ']';
+    const cur = answerArea.value.trim();
+    answerArea.value = cur ? (cur + ' ' + token) : token;
+    // hide the source bank element
+    if (bankEl){
+      bankEl.classList.add('hidden');
+    } else {
+      // if bankEl not provided, find it
+      const maybe = Array.from(document.querySelectorAll('.word'))
+        .find(d => d.dataset.word === word && !d.classList.contains('hidden'));
+      if (maybe) maybe.classList.add('hidden');
+    }
+    feedbackEl.textContent = '';
+  }
+
+  // allow dropping onto textarea
+  answerArea.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+  });
+
+  answerArea.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const word = e.dataTransfer.getData('text/plain');
+    if (!word) return;
+    // find source element and hide it
+    const sourceEl = Array.from(document.querySelectorAll('.word'))
+      .find(d => d.dataset.word === word && !d.classList.contains('hidden'));
+    moveWordToArea(word, sourceEl);
+  });
+
+  // Check result
+  function checkResult(){
+    // parse tokens from textarea like "[aku] [arep] ..."
+    const txt = answerArea.value.trim();
+    if (!txt){
+      feedbackEl.style.color = '#7a0a0a';
+      feedbackEl.textContent = 'Maaf, jawaban Anda salah, ulangi lagi';
+      return;
+    }
+    // extract words inside brackets
+    const tokens = Array.from(txt.matchAll(/\[([^\]]+)\]/g)).map(m => m[1].trim());
+    // Compare exact sequence to expectedOrder
+    const isSameLength = tokens.length === expectedOrder.length;
+    let allMatch = isSameLength;
+    if (isSameLength){
+      for (let i=0;i<expectedOrder.length;i++){
+        if (tokens[i] !== expectedOrder[i]) { allMatch = false; break; }
+      }
+    } else {
+      allMatch = false;
+    }
+
+    if (allMatch){
+      feedbackEl.style.color = 'green';
+      feedbackEl.textContent = 'Hebat, jawaban Anda benar';
+    } else {
+      feedbackEl.style.color = '#7a0a0a';
+      feedbackEl.textContent = 'Maaf, jawaban Anda salah, ulangi lagi';
+    }
+  }
+
+  // Reset
+  function resetAll(){
+    answerArea.value = '';
+    feedbackEl.textContent = '';
+    renderBank(true);
+  }
+
+  // init
+  renderBank(true);
+  checkBtn.addEventListener('click', checkResult);
+  resetBtn.addEventListener('click', resetAll);
+
+  // Accessibility: allow keyboard users to move focused bank word by Enter
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && document.activeElement && document.activeElement.classList.contains('word')) {
+      const w = document.activeElement.dataset.word;
+      moveWordToArea(w, document.activeElement);
+    }
+  });
+
+  // Optional: if user manually edits textarea to remove a token, we could restore bank items on Reset only.
+</script>
+</body>
+</html>
+html
